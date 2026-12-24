@@ -1,0 +1,63 @@
+# GitHub'da bu dosyanın yolu: .github/workflows/build.yml
+# Depoya plugin.cpp, package.ini ve bu dosyayı koy. Actions sekmesinden "build" -> Run workflow.
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  # Client'ının desteklediği API numarası (senin client: 24)
+  API_VERSION: 24
+
+jobs:
+  dll:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: TS3 plugin SDK indir
+        shell: bash
+        run: git clone --depth 1 https://github.com/TeamSpeak-Systems/ts3client-pluginsdk.git sdk
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Derle
+        shell: cmd
+        run: |
+          if "${{ matrix.arch }}"=="x64" (set OUT=givelistpermission_win64.dll) else (set OUT=givelistpermission_win32.dll)
+          cl /nologo /LD /EHsc /O2 /utf-8 /DUNICODE /D_UNICODE /DPLUGIN_API_VERSION=%API_VERSION% /Isdk\include plugin.cpp /Fe:%OUT% /link user32.lib gdi32.lib comctl32.lib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dll-${{ matrix.arch }}
+          path: givelistpermission_win*.dll
+
+  package:
+    needs: dll
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dll-*
+          merge-multiple: true
+          path: dlls
+
+      - name: .ts3_plugin paketle
+        run: |
+          mkdir -p pkg/plugins
+          cp dlls/*.dll pkg/plugins/
+          cp package.ini pkg/
+          cd pkg && zip -r ../givelistpermission.ts3_plugin package.ini plugins
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: givelistpermission-ts3_plugin
+          path: givelistpermission.ts3_plugin
